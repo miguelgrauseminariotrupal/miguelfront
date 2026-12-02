@@ -48,6 +48,12 @@ const TEACHER_SHORTCUTS = [
   { title: "Evolución de notas", description: "Indicador 2: notas entre bimestres", icon: TrendingUp, template: "Hola, deseo obtener el segundo indicador llamado Evolución de notas entre bimestres hasta el bimestre nro [Nro Bimestre] del curso\n[NombreCurso]" },
   { title: "Resumen de asistencia", description: "Indicador 3: por nivel y bimestre", icon: CalendarCheck, template: "Hola, deseo obtener el tercer indicador llamado Resumen estadístico de asistencia por nivel y bimestre del [Nro Bimestre] bimestre" },
 ];
+// Atajos del administrador/director: mismas plantillas, para todos los grados de un nivel.
+const ADMIN_SHORTCUTS = [
+  { title: "Resumen por bimestre", description: "Indicador 1: resultados de evaluación", icon: BarChart3, template: "Hola, deseo obtener el primer indicador llamado Resumen de resultados de evaluación por bimestre para todos los grados del nivel [NombreNivel] y para el [Nro Bimestre] bimestre del curso\n[NombreCurso]" },
+  { title: "Evolución de notas", description: "Indicador 2: notas entre bimestres", icon: TrendingUp, template: "Hola, deseo obtener el segundo indicador llamado Evolución de notas entre bimestres para todos los grados del nivel [NombreNivel] y hasta el bimestre nro [Nro Bimestre] del curso\n[NombreCurso]" },
+  { title: "Resumen de asistencia", description: "Indicador 3: por nivel y bimestre", icon: CalendarCheck, template: "Hola, deseo obtener el tercer indicador llamado Resumen estadístico de asistencia por nivel para todos los grados del nivel [NombreNivel] y del [Nro Bimestre] bimestre" },
+];
 const newChat = () => ({ id: crypto.randomUUID(), title: "Nueva conversación", messages: [] });
 function toolExcelLinks(part) {
   if (!isToolUIPart(part) || part.state !== "output-available" || part.output?.error) return [];
@@ -94,6 +100,7 @@ function MessagePart({ part, isAssistant, prompt, allowTableExport, complete, pa
 }
 function Conversation({ conversation, onSave, assignedSelection }) {
   const { role } = useAuth();
+  const shortcuts = role === "docente" ? TEACHER_SHORTCUTS : ["admin", "director"].includes(role) ? ADMIN_SHORTCUTS : null;
   const [input, setInput] = useState("");
   const bottom = useRef(null);
   const textarea = useRef(null);
@@ -146,8 +153,8 @@ function Conversation({ conversation, onSave, assignedSelection }) {
         <span className="agent-eyebrow">Menos búsquedas. Más respuestas.</span>
         <h3>¿Qué necesitas consultar?</h3>
         <p>Tu información académica, en una conversación.</p>
-        {role === "docente"
-          ? <div className="agent-suggestions">{TEACHER_SHORTCUTS.map(({ title, description, template, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => fillTemplate(template)}>
+        {shortcuts
+          ? <div className="agent-suggestions">{shortcuts.map(({ title, description, template, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => fillTemplate(template)}>
             <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
             <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
           </button>)}<p className="agent-shortcuts-hint">Haz clic en un indicador para cargarlo en el cuadro de texto, completa los datos entre corchetes (Tab para pasar al siguiente) y envía.</p></div>
