@@ -7,7 +7,7 @@ import { isToolUIPart } from "ai";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { formatAgentMessage } from "../utils/formatAgentMessage";
-import { ArrowUp, Bot, FileSpreadsheet, CalendarCheck, ChevronRight, GraduationCap, Maximize2, MessageSquare, PanelLeft, Plus, RotateCcw, Square, Users, X } from "lucide-react";
+import { ArrowUp, Bot, FileSpreadsheet, BarChart3, CalendarCheck, ChevronRight, GraduationCap, Maximize2, MessageSquare, PanelLeft, Plus, RotateCcw, Square, TrendingUp, Users, X } from "lucide-react";
 import { createAgentTransport, listChatConversations, getChatMessages } from "../services/agentService";
 import ChatArtifact from "../components/ChatArtifact";
 import { saveChatMessages } from "../utils/chatHistory";
@@ -41,6 +41,12 @@ const SUGGESTIONS = [
   { title: "Asistencia", description: "Consulta los registros del día", prompt: "Quiero consultar las asistencias de hoy.", icon: CalendarCheck },
   { title: "Calificaciones", description: "Revisa el avance de tus alumnos", prompt: "Ayúdame a consultar las calificaciones de mis alumnos.", icon: GraduationCap },
   { title: "Secciones", description: "Encuentra tu información académica", prompt: "¿Qué secciones puedo consultar en el año lectivo actual?", icon: Users },
+];
+// Atajos del perfil docente: rellenan el cuadro de texto con una plantilla para completar [entre corchetes].
+const TEACHER_SHORTCUTS = [
+  { title: "Resumen por bimestre", description: "Indicador 1: resultados de evaluación", icon: BarChart3, template: "Hola, deseo obtener el primer indicador llamado Resumen de resultados de evaluación por bimestre para el [Nro Bimestre] bimestre del curso\n[NombreCurso]" },
+  { title: "Evolución de notas", description: "Indicador 2: notas entre bimestres", icon: TrendingUp, template: "Hola, deseo obtener el segundo indicador llamado Evolución de notas entre bimestres hasta el bimestre nro [Nro Bimestre] del curso\n[NombreCurso]" },
+  { title: "Resumen de asistencia", description: "Indicador 3: por nivel y bimestre", icon: CalendarCheck, template: "Hola, deseo obtener el tercer indicador llamado Resumen estadístico de asistencia por nivel y bimestre del [Nro Bimestre] bimestre" },
 ];
 const newChat = () => ({ id: crypto.randomUUID(), title: "Nueva conversación", messages: [] });
 function toolExcelLinks(part) {
@@ -87,6 +93,7 @@ function MessagePart({ part, isAssistant, prompt, allowTableExport, complete, pa
   </div>;
 }
 function Conversation({ conversation, onSave, assignedSelection }) {
+  const { role } = useAuth();
   const [input, setInput] = useState("");
   const bottom = useRef(null);
   const textarea = useRef(null);
@@ -115,6 +122,17 @@ function Conversation({ conversation, onSave, assignedSelection }) {
   useEffect(() => { onSave(conversation.id, messages); }, [conversation.id, messages, onSave]);
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, status]);
   useEffect(() => () => { stop(); }, [stop]);
+  // Pone la plantilla en el cuadro de texto y deja seleccionado el primer [campo] para completarlo.
+  const fillTemplate = (template) => {
+    setInput(template);
+    requestAnimationFrame(() => {
+      const el = textarea.current;
+      if (!el) return;
+      el.focus();
+      const start = template.indexOf("[");
+      if (start >= 0) el.setSelectionRange(start, template.indexOf("]", start) + 1);
+    });
+  };
   const send = (text) => {
     if (!text.trim() || busy) return;
     sendMessage({ text: text.trim() });
@@ -128,10 +146,15 @@ function Conversation({ conversation, onSave, assignedSelection }) {
         <span className="agent-eyebrow">Menos búsquedas. Más respuestas.</span>
         <h3>¿Qué necesitas consultar?</h3>
         <p>Tu información académica, en una conversación.</p>
-        <div className="agent-suggestions">{SUGGESTIONS.map(({ title, description, prompt, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => send(prompt)}>
-          <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
-          <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
-        </button>)}</div>
+        {role === "docente"
+          ? <div className="agent-suggestions">{TEACHER_SHORTCUTS.map(({ title, description, template, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => fillTemplate(template)}>
+            <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
+            <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
+          </button>)}</div>
+          : <div className="agent-suggestions">{SUGGESTIONS.map(({ title, description, prompt, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => send(prompt)}>
+            <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
+            <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
+          </button>)}</div>}
       </div>}
       {messages.map((message, messageIndex) => <article key={message.id} className={`agent-message agent-message-${message.role}`}>
         <span className={`agent-message-author${message.role === "user" ? " sr-only" : ""}`}>{message.role === "user" ? "Tú" : <><Bot size={16} aria-hidden="true" /> Miguel</>}</span>
@@ -147,6 +170,13 @@ function Conversation({ conversation, onSave, assignedSelection }) {
         <label className="sr-only" htmlFor="agent-message">Escribe tu consulta</label>
         <textarea ref={textarea} rows={1} id="agent-message" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(input); }
+          // Tab salta al siguiente [campo] de la plantilla.
+          if (event.key === "Tab" && !event.shiftKey) {
+            const el = event.currentTarget;
+            const start = el.value.indexOf("[", el.selectionEnd);
+            const end = start >= 0 ? el.value.indexOf("]", start) : -1;
+            if (end >= 0) { event.preventDefault(); el.setSelectionRange(start, end + 1); }
+          }
         }} maxLength={4000} placeholder="Pregúntale a Miguel…" autoComplete="off" />
         {busy ? <button type="button" onClick={() => stop()} aria-label="Detener respuesta" title="Detener respuesta"><Square size={16} fill="currentColor" /></button> :
           <button type="submit" disabled={!input.trim()} aria-label="Enviar consulta" title="Enviar consulta"><ArrowUp size={20} /></button>}
