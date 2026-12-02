@@ -1469,3 +1469,5 @@ img, svg { max-width: 100%; }
   .app-header__title .menu-button { flex-shrink: 0; }
   .app-header__title h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+.agent-shortcuts-hint { grid-column: 1 / -1; margin: 4px 0 0; text-align: center; font-size: 13px; color: #7a8499; }

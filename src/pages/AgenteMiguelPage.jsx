@@ -150,7 +150,7 @@ function Conversation({ conversation, onSave, assignedSelection }) {
           ? <div className="agent-suggestions">{TEACHER_SHORTCUTS.map(({ title, description, template, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => fillTemplate(template)}>
             <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
             <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
-          </button>)}</div>
+          </button>)}<p className="agent-shortcuts-hint">Haz clic en un indicador para cargarlo en el cuadro de texto, completa los datos entre corchetes (Tab para pasar al siguiente) y envía.</p></div>
           : <div className="agent-suggestions">{SUGGESTIONS.map(({ title, description, prompt, icon: Icon }) => <button key={title} type="button" disabled={busy} onClick={() => send(prompt)}>
             <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
             <strong>{title}</strong><span>{description}</span><ChevronRight size={15} className="agent-suggestion-arrow" aria-hidden="true" />
