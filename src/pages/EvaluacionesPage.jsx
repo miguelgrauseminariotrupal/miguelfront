@@ -1,5 +1,5 @@
 import LoadingBar from "../components/LoadingBar.jsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import useAcademicFilters from "../hooks/useAcademicFilters";
 import { useAuth } from "../context/AuthContext";
@@ -53,7 +53,8 @@ function EvaluacionesWorkspace({ assignedSelection }) {
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState({});
-  const finalized = saving;
+  const [saveError, setSaveError] = useState("");
+  const savingRef = useRef(false);
   const hasChanges = Object.keys(dirty).length > 0;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -179,40 +180,55 @@ function EvaluacionesWorkspace({ assignedSelection }) {
     }
     if (!Object.keys(updates).length) return;
     setRecords(current => ({ ...current, [studentId]: { ...current[studentId], ...updates } }));
-    setDirty(current => ({ ...current, ...Object.fromEntries(Object.keys(updates).map(field => [studentId + ":" + field, { studentId, field }])) }));
+    setDirty(current => ({ ...current, ...Object.fromEntries(Object.keys(updates).map(field => [studentId + ":" + field, { studentId, field, readyAt: Date.now() }])) }));
   }, [competencies, scores, studentId, bimester, saving, dirty]);
 
   function updateScore(key, value) {
     const updates = scoreUpdates(competencies, scores, key, value);
     setRecords((current) => ({ ...current, [studentId]: { ...current[studentId], ...updates } }));
     const fields = Object.keys(updates).map(field => field.startsWith("comment-") ? field.replace("comment-", "level-") : field);
-    setDirty((current) => ({ ...current, ...Object.fromEntries(fields.map(field => [studentId + ":" + field, { studentId, field }])) }));
+    setDirty((current) => ({ ...current, ...Object.fromEntries(fields.map(field => [studentId + ":" + field, { studentId, field, readyAt: Date.now() + (key.startsWith("comment-") ? 650 : 0) }])) }));
     setMessage("");
   }
+  // Las respuestas anteriores no deben eliminar ediciones nuevas del mismo registro.
   async function saveChanges() {
-    setSaving(true); setError(""); setMessage("");
-    let saved = 0;
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    let failure = "";
     try {
       for (const [key, change] of Object.entries(dirty)) {
-        const record = records[change.studentId];
-        const id = record.noteIds?.[change.field];
-        if (!id) throw new Error("Falta la plantilla de esta nota. Genera las plantillas del año antes de calificar.");
-        const grade = record[change.field];
-        const value = grade ? scale.find((item) => item.codigo === grade)?.id_valor : null;
-        if (grade && value == null) throw new Error("La calificación no corresponde a la escala disponible.");
-        if (change.field.startsWith("capacity-")) {
-          await actualizarNotaCapacidad({ id_evaluacion_capacidad: id, id_valor: value });
-        } else {
-          await actualizarNotaCompetencia({ id_evaluacion_competencia: id, id_valor: value, observacion: record[change.field.replace("level-", "comment-")] || null });
-        }
-        saved += 1;
-        setDirty((current) => { const next = { ...current }; delete next[key]; return next; });
+        if (change.readyAt > Date.now()) continue;
+        try {
+          const record = records[change.studentId];
+          const id = record.noteIds?.[change.field];
+          if (!id) throw new Error("Falta la plantilla de esta nota. Genera las plantillas antes de calificar.");
+          const grade = record[change.field];
+          const value = grade ? scale.find((item) => item.codigo === grade)?.id_valor : null;
+          if (grade && value == null) throw new Error("La nota no corresponde a la escala disponible.");
+          if (change.field.startsWith("capacity-")) {
+            await actualizarNotaCapacidad({ id_evaluacion_capacidad: id, id_valor: value });
+          } else {
+            await actualizarNotaCompetencia({ id_evaluacion_competencia: id, id_valor: value, observacion: record[change.field.replace("level-", "comment-")] || null });
+          }
+          setDirty((current) => {
+            if (current[key] !== change) return current;
+            const next = { ...current }; delete next[key]; return next;
+          });
+        } catch (err) { failure = err.message || "No se pudo guardar el cambio."; }
       }
-      setMessage("Cambios guardados. Puedes volver a corregir las notas cuando lo necesites.");
-    } catch (err) {
-      setError((saved ? saved + " notas guardadas. " : "") + err.message + " Los cambios pendientes se conservan para reintentar.");
-    } finally { setSaving(false); }
+    } finally {
+      setSaveError(failure);
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
+  useEffect(() => {
+    if (!hasChanges || saving || saveError) return;
+    const nextAt = Math.min(...Object.values(dirty).map(change => change.readyAt));
+    const timer = setTimeout(() => { void saveChanges(); }, Math.max(0, nextAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [dirty, records, scale, saving, saveError, hasChanges]);
   useEffect(() => {
     if (!hasChanges) return;
     const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
@@ -260,9 +276,9 @@ function EvaluacionesWorkspace({ assignedSelection }) {
       <section className="evaluation-group-progress"><span>Avance de alumnos consultados</span><strong>{groupCompleted} de {students.length} alumnos con notas en {bimester === "final" ? "competencias" : "capacidades y competencias"}</strong><div><span style={{ width: `${students.length ? Math.round(groupCompleted / students.length * 100) : 0}%` }} /></div></section>
       <div className="evaluation-workspace"><aside className="student-roster"><div className="student-roster__heading"><div><strong>Alumnos</strong><span>{students.length} matriculados en el curso</span></div><span>{groupCompleted}/{students.length}</span></div><label className="student-roster__search"><Search size={15} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar alumno" /></label><div className="student-roster__list">{visibleStudents.map((item) => { const name = studentName(item); const state = studentState(item.id_estudiante); return <button className={String(studentId) === String(item.id_estudiante) ? "is-active" : ""} onClick={() => setStudentId(String(item.id_estudiante))} key={item.id_estudiante}><span className="student-roster__avatar">{name.split(" ").slice(0, 2).map((part) => part[0]).join("")}</span><span><strong>{name}</strong><small className={state.final ? "is-complete" : state.count ? "is-progress" : ""}>{state.status}{state.count > 0 && !state.final ? ` · ${state.count}/${total}` : ""}</small></span>{state.final ? <CheckCircle2 size={16} /> : <span className="student-roster__number">{students.indexOf(item) + 1}</span>}</button>; })}</div></aside>
       <div className="evaluation-student-panel"><section className="evaluation-toolbar"><div className="evaluation-current-student"><span>Alumno {studentIndex + 1} de {students.length}</span><strong>{studentName(student)}</strong><div><button disabled={studentIndex <= 0} onClick={() => moveStudent(-1)} aria-label="Alumno anterior"><ChevronLeft size={16} /></button><button disabled={studentIndex >= students.length - 1} onClick={() => moveStudent(1)} aria-label="Alumno siguiente"><ChevronRight size={16} /></button></div></div><div className="evaluation-progress"><div><span>Avance</span><strong>{completed} de {total} {bimester === "final" ? "competencias" : "capacidades"}</strong></div><div className="evaluation-progress__track"><span style={{ width: `${percentage}%` }} /></div><small>{percentage}% completado</small></div><div className="evaluation-result"><span>Consulta</span><strong>{bimester === "final" ? "Notas finales" : periods.find((period) => String(period.id_bimestre) === String(bimester))?.nombre}</strong></div></section>
-      <div className="evaluation-hint"><span>Escala</span>{scale.map((item) => item.codigo).map((item) => <Grade key={item} value={item} />)}<small>{Object.hasOwn(records, studentId) ? "Puedes corregir las notas y guardar los cambios. Si faltan registros, genera las plantillas del año." : error ? "No se pudieron cargar las notas." : <LoadingBar />}</small></div>
-      <section className="competency-list">{competencies.map((competency, index) => { const id = String(competency.id_competencia); const isOpen = open.includes(id); const complete = Boolean(scores[`level-${competency.id_competencia}`]) && (bimester === "final" || competency.capacitiesLoaded && competency.capacities.every((capacity) => scores[`capacity-${capacity.id_capacidad}`])); return <article className={`competency-card ${isOpen ? "is-open" : ""}`} key={id}><div className="competency-card__heading" role="button" tabIndex={0} onClick={() => setOpen((current) => isOpen ? current.filter((item) => item !== id) : [...current, id])} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) event.currentTarget.click(); }}><span className="competency-card__number">{index + 1}</span><span><small>{competency.codigo || `Competencia ${index + 1}`}</small><strong>{competency.descripcion}</strong></span>{complete && <span className="competency-complete"><Check size={13} /> Completa</span>}<label className="competency-achievement" onClick={(event) => event.stopPropagation()}><small>Nivel de logro <em>{bimester === "final" ? "Editable" : "Automático y editable"}</em></small><select disabled={finalized || !scores.noteIds?.[`level-${id}`]} value={competencyLevel(competency) === "—" ? "" : competencyLevel(competency)} onChange={(event) => updateScore(`level-${id}`, event.target.value)}><option value="">Sin nota</option>{scale.map((item) => item.codigo).map((value) => <option key={value}>{value}</option>)}</select></label>{isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</div>{isOpen && <div className="capacity-table">{bimester === "final" ? <p>Las notas finales se registran por competencia.</p> : <>{!competency.capacitiesLoaded && <LoadingBar />}<div className="capacity-table__head"><span>Capacidad</span><span>Calificación</span></div>{competency.capacities.map((capacity, capacityIndex) => { const key = `capacity-${capacity.id_capacidad}`; return <div className="capacity-row" key={capacity.id_capacidad}><div><small>Capacidad {capacityIndex + 1}</small><strong>{capacity.descripcion}</strong></div><div className="score-options">{scale.map((item) => item.codigo).map((value) => <button disabled={finalized || !scores.noteIds?.[key]} aria-label={`${capacity.descripcion}: ${value}`} className={scores[key] === value ? "is-selected" : ""}  onClick={() => updateScore(key, scores[key] === value ? "" : value)} key={value}>{value}</button>)}</div></div>; })}</>}<label className="competency-conclusion"><span>Conclusión descriptiva <small>Opcional</small></span><textarea disabled={finalized || !scores.noteIds?.[`comment-${id}`]} value={scores[`comment-${id}`] || ""} onChange={(event) => updateScore(`comment-${id}`, event.target.value)} placeholder="Escribe una observación sobre el desempeño del alumno en esta competencia..." maxLength={500} /><small>{(scores[`comment-${id}`] || "").length}/500</small></label></div>}</article>; })}</section>
-      <footer className="evaluation-actions"><div><small>{hasChanges ? "Hay cambios pendientes. Guarda antes de cambiar los filtros académicos." : "Las notas guardadas se pueden corregir."}</small>{message && <p>{message}</p>}</div><button disabled={!hasChanges || saving} onClick={saveChanges}>{saving ? "Guardando..." : "Guardar cambios"}</button></footer></div></div>
+      <div className="evaluation-hint"><span>Escala</span>{scale.map((item) => item.codigo).map((item) => <Grade key={item} value={item} />)}<small>{Object.hasOwn(records, studentId) ? "Cada cambio se guarda automáticamente. Puedes seguir calificando mientras se guarda. Si faltan registros, genera las plantillas del año." : error ? "No se pudieron cargar las notas." : <LoadingBar />}</small></div>
+      <section className="competency-list">{competencies.map((competency, index) => { const id = String(competency.id_competencia); const isOpen = open.includes(id); const complete = Boolean(scores[`level-${competency.id_competencia}`]) && (bimester === "final" || competency.capacitiesLoaded && competency.capacities.every((capacity) => scores[`capacity-${capacity.id_capacidad}`])); return <article className={`competency-card ${isOpen ? "is-open" : ""}`} key={id}><div className="competency-card__heading" role="button" tabIndex={0} onClick={() => setOpen((current) => isOpen ? current.filter((item) => item !== id) : [...current, id])} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) event.currentTarget.click(); }}><span className="competency-card__number">{index + 1}</span><span><small>{competency.codigo || `Competencia ${index + 1}`}</small><strong>{competency.descripcion}</strong></span>{complete && <span className="competency-complete"><Check size={13} /> Completa</span>}<label className="competency-achievement" onClick={(event) => event.stopPropagation()}><small>Nivel de logro <em>{bimester === "final" ? "Editable" : "Automático y editable"}</em></small><select disabled={!scores.noteIds?.[`level-${id}`]} value={competencyLevel(competency) === "—" ? "" : competencyLevel(competency)} onChange={(event) => updateScore(`level-${id}`, event.target.value)}><option value="">Sin nota</option>{scale.map((item) => item.codigo).map((value) => <option key={value}>{value}</option>)}</select></label>{isOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</div>{isOpen && <div className="capacity-table">{bimester === "final" ? <p>Las notas finales se registran por competencia.</p> : <>{!competency.capacitiesLoaded && <LoadingBar />}<div className="capacity-table__head"><span>Capacidad</span><span>Calificación</span></div>{competency.capacities.map((capacity, capacityIndex) => { const key = `capacity-${capacity.id_capacidad}`; return <div className="capacity-row" key={capacity.id_capacidad}><div><small>Capacidad {capacityIndex + 1}</small><strong>{capacity.descripcion}</strong></div><div className="score-options">{scale.map((item) => item.codigo).map((value) => <button disabled={!scores.noteIds?.[key]} aria-label={`${capacity.descripcion}: ${value}`} className={scores[key] === value ? "is-selected" : ""}  onClick={() => updateScore(key, scores[key] === value ? "" : value)} key={value}>{value}</button>)}</div></div>; })}</>}<label className="competency-conclusion"><span>Conclusión descriptiva <small>Opcional</small></span><textarea disabled={!scores.noteIds?.[`comment-${id}`]} value={scores[`comment-${id}`] || ""} onChange={(event) => updateScore(`comment-${id}`, event.target.value)} placeholder="Escribe una observación sobre el desempeño del alumno en esta competencia..." maxLength={500} /><small>{(scores[`comment-${id}`] || "").length}/500</small></label></div>}</article>; })}</section>
+      <footer className="evaluation-actions"><div role="status" aria-live="polite"><small>{saveError ? "Hay cambios sin guardar." : hasChanges ? `Guardando: ${Object.keys(dirty).length} registros pendientes. Puedes seguir calificando.` : "Todos los cambios están guardados."}</small>{saveError && <p className="parameter-feedback is-error">{saveError} Los cambios pendientes se conservan; reintenta antes de salir.</p>}</div>{saveError && <button disabled={saving} onClick={() => setSaveError("")}>Reintentar guardado</button>}</footer></div></div>
     </>}
 
   </div>;
