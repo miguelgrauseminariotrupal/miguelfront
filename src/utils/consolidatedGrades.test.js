@@ -76,7 +76,7 @@ test("crea un xlsx con hojas únicas, encabezados combinados, conclusiones y ley
 });
 
 test("el nombre de archivo solicitado es seguro y las secciones conservan el año lectivo", () => {
-  assert.equal(consolidatedFilename(section, period), "Reporte Miguel Califiaciones - 2026 · Primaria · Primero · A - III Bimestre.xlsx");
+  assert.equal(consolidatedFilename(section, period), "Reporte Miguel Calificaciones - 2026 · Primaria · Primero · A - III Bimestre.xlsx");
   assert.ok(!consolidatedFilename({ label: "A/B" }, { nombre: "I:Bimestre" }).includes("/"));
   const program = { seccion: { id_seccion: 10, nombre: "A" }, grado: { nombre: "Primero" }, nivel: { nombre: "Primaria" }, anio_lectivo: { id_anio_lectivo: 2, anio: 2026 } };
   const sections = reportSections([program, program, { ...program, seccion: { ...program.seccion, estado: false } }]);

@@ -71,7 +71,7 @@ export async function collectConsolidatedGrades(section, period, api, signal) {
 }
 
 export function consolidatedFilename(section, period) {
-  return `Reporte Miguel Califiaciones - ${section.label} - ${period.nombre}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-") + ".xlsx";
+  return `Reporte Miguel Calificaciones - ${section.label} - ${period.nombre}`.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-") + ".xlsx";
 }
 
 export async function consolidatedWorkbook(reports, section, period) {
@@ -94,7 +94,7 @@ export async function consolidatedWorkbook(reports, section, period) {
       sheet.getRow(row).font = { bold: true, size: row === 1 ? 14 : 11 };
       sheet.getRow(row).height = 24;
     };
-    banner(1, `Reporte Miguel Califiaciones · ${report.name}`);
+    banner(1, `Reporte Miguel Calificaciones · ${report.name}`);
     banner(2, `${section.label} · ${period.nombre}`);
     sheet.mergeCells(4, 1, 5, 1);
     sheet.getCell(4, 1).value = "Apellidos y nombres";
