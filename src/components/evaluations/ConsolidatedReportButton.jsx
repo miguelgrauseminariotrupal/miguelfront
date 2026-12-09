@@ -125,7 +125,7 @@ export default function ConsolidatedReportButton({ assignedSelection, disabled }
   }
 
   return <>
-    <button className="screen-excel-button" type="button" disabled={disabled || (role !== "admin" && !assignedSelection)} onClick={() => { setError(""); setOpen(true); }} title={disabled ? "Espera a que terminen de guardarse las notas." : "Exportar las calificaciones de todos los cursos por bimestre"}><FileSpreadsheet size={17} aria-hidden="true" /><span>Generar Reporte Consolidado</span></button>
+    <button className="screen-excel-button" type="button" disabled={disabled || (role !== "admin" && !assignedSelection)} onClick={() => { setError(""); setOpen(true); }} title={disabled ? "Espera a que terminen de guardarse las notas." : "Exportar las calificaciones de todos los cursos por bimestre"}><FileSpreadsheet size={17} aria-hidden="true" /><span>Generar Reporte SIAGIE</span></button>
     {open && createPortal(<div className="report-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
       <div className="report-modal" role="dialog" aria-modal="true" aria-labelledby="consolidated-report-title" tabIndex={-1} ref={dialogRef} aria-busy={busy}>
         <header><h2 id="consolidated-report-title">Reporte consolidado de calificaciones</h2><button type="button" aria-label="Cerrar" disabled={busy} onClick={() => setOpen(false)}><X size={18} /></button></header>
