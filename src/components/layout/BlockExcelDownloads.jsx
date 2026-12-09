@@ -8,6 +8,10 @@ export default function BlockExcelDownloads({ containerRef }) {
   const { pathname } = useLocation();
   const [targets, setTargets] = useState([]);
   useEffect(() => {
+    if (pathname === "/evaluaciones/calificaciones") {
+      setTargets([]);
+      return;
+    }
     const container = containerRef.current;
     if (!container) return;
     const hosts = new Map();
@@ -48,5 +52,6 @@ export default function BlockExcelDownloads({ containerRef }) {
       hosts.forEach(entry => entry.host.remove());
     };
   }, [containerRef, pathname]);
+  if (pathname === "/evaluaciones/calificaciones") return null;
   return targets.map(target => createPortal(<DownloadScreenExcel scope={target.scope} title={target.title} />, target.host, target.id));
 }
