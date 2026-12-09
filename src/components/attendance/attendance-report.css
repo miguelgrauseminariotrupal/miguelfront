@@ -12,4 +12,10 @@
 .report-modal footer button { padding: 10px 16px; border: 0; border-radius: 8px; background: #174e83; color: #fff; cursor: pointer; font: inherit; }
 .report-modal footer button.secondary { background: #eef2f7; color: #24364b; }
 .report-modal footer button:disabled { opacity: .6; cursor: not-allowed; }
+.report-export-progress { display: grid; gap: 8px; }
+.report-export-progress__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
+.report-export-progress__heading strong { color: #174e83; font-variant-numeric: tabular-nums; }
+.report-export-progress__track { height: 10px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+.report-export-progress__track > span { display: block; height: 100%; border-radius: inherit; background: #174e83; transition: width .4s ease; }
+@media (prefers-reduced-motion: reduce) { .report-export-progress__track > span { transition: none; } }
 @media (max-width: 480px) { .report-modal-dates { grid-template-columns: 1fr; } }

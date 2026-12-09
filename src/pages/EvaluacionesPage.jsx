@@ -4,6 +4,7 @@ import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Search } f
 import useAcademicFilters from "../hooks/useAcademicFilters";
 import { useAuth } from "../context/AuthContext";
 import TeacherAttendance from "../components/attendance/TeacherAttendance";
+import ConsolidatedReportButton from "../components/evaluations/ConsolidatedReportButton";
 import { getCursos } from "../services/cursos.service";
 import { getDocentes } from "../services/docentes.service";
 import { getAlumnos } from "../services/alumnos.service";
@@ -259,6 +260,7 @@ function EvaluacionesWorkspace({ assignedSelection }) {
   const academicError = Object.values(academicErrors).find(Boolean);
 
   return <div className="evaluation-register">
+    <div className="evaluation-actions"><ConsolidatedReportButton assignedSelection={assignedSelection} disabled={hasChanges || saving} /></div>
     <section className="evaluation-setup evaluation-setup--api" aria-label="Datos de evaluación">
       {!assignedSelection && <>
       <label>Año lectivo<select value={selection.anio} disabled={hasChanges || saving || academicLoading.anios} onChange={(e) => selectAnio(e.target.value)}><option value="">Seleccionar</option>{lists.anios.map((item) => <option key={item.id_anio_lectivo} value={item.id_anio_lectivo}>{item.anio}</option>)}</select></label>
