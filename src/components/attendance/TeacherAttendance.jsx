@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { getProgramacionSecciones } from "../../services/programacionSecciones.service";
 import AttendanceWorkspace from "./AttendanceWorkspace";
 
-export default function TeacherAttendance({ docente, children, initialSection }) {
+export default function TeacherAttendance({ docente, children, initialSection, summaryActions }) {
   const [sections, setSections] = useState([]);
   const [selected, setSelected] = useState("");
   const [loading, setLoading] = useState(true);
@@ -68,6 +68,7 @@ export default function TeacherAttendance({ docente, children, initialSection })
       <span className="teacher-section-summary__label">{sections.length === 1 ? "Tu sección" : "Tus secciones"}</span>
       {sections.length === 1 ? <p className="teacher-section-summary__value">{selection?.label}</p> :
         <div className="teacher-section-options">{sections.map(item => <button type="button" key={item.seccion} aria-pressed={item.seccion === selected} onClick={() => setSelected(item.seccion)}>{item.label}</button>)}</div>}
+      {summaryActions}
     </section>
     {selection && (children ? children(selection) : <AttendanceWorkspace selection={selection} />)}
   </>;

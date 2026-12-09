@@ -1,5 +1,6 @@
 import LoadingBar from "../components/LoadingBar.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import useAcademicFilters from "../hooks/useAcademicFilters";
 import { useAuth } from "../context/AuthContext";
@@ -23,15 +24,16 @@ function Grade({ value }) { return <span className={`evaluation-grade evaluation
 
 export default function EvaluacionesPage() {
   const { role, docente } = useAuth();
+  const [reportTarget, setReportTarget] = useState(null);
   return <main className="page-content evaluation-page">
     <div className="evaluation-page__content">
       <div className="page-heading"><h2>Registro de calificaciones</h2><p>Registra y corrige las notas por bimestre y las notas finales de cada alumno.</p></div>
-      {role === "admin" ? <EvaluacionesWorkspace /> : <TeacherAttendance docente={docente}>{selection => <EvaluacionesWorkspace assignedSelection={selection} />}</TeacherAttendance>}
+      {role === "admin" ? <EvaluacionesWorkspace /> : <TeacherAttendance docente={docente} summaryActions={<div className="teacher-section-summary__actions" ref={setReportTarget} />}>{selection => <EvaluacionesWorkspace assignedSelection={selection} reportTarget={reportTarget} />}</TeacherAttendance>}
     </div>
   </main>;
 }
 
-function EvaluacionesWorkspace({ assignedSelection }) {
+function EvaluacionesWorkspace({ assignedSelection, reportTarget }) {
   const academic = useAcademicFilters();
   const { lists, loading: academicLoading, errors: academicErrors, openList, selectAnio, selectNivel, selectGrado, selectSeccion } = academic;
   const selection = assignedSelection || academic.selection;
@@ -260,7 +262,7 @@ function EvaluacionesWorkspace({ assignedSelection }) {
   const academicError = Object.values(academicErrors).find(Boolean);
 
   return <div className="evaluation-register">
-    <div className="evaluation-actions"><ConsolidatedReportButton assignedSelection={assignedSelection} disabled={hasChanges || saving} /></div>
+    {assignedSelection ? reportTarget && createPortal(<ConsolidatedReportButton assignedSelection={assignedSelection} disabled={hasChanges || saving} />, reportTarget) : <div className="evaluation-actions"><ConsolidatedReportButton disabled={hasChanges || saving} /></div>}
     <section className="evaluation-setup evaluation-setup--api" aria-label="Datos de evaluación">
       {!assignedSelection && <>
       <label>Año lectivo<select value={selection.anio} disabled={hasChanges || saving || academicLoading.anios} onChange={(e) => selectAnio(e.target.value)}><option value="">Seleccionar</option>{lists.anios.map((item) => <option key={item.id_anio_lectivo} value={item.id_anio_lectivo}>{item.anio}</option>)}</select></label>
