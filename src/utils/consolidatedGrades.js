@@ -25,7 +25,7 @@ async function mapLimited(items, task) {
   return result;
 }
 
-export async function collectConsolidatedGrades(section, period, api, signal) {
+export async function collectConsolidatedGrades(section, period, api, signal, { detailed = false } = {}) {
   const options = { signal, estado: true };
   const [programs, catalog, enrollments, students, scale] = await Promise.all([
     api.getProgramacionSecciones({ id_seccion: section.seccion, signal }),
@@ -33,6 +33,8 @@ export async function collectConsolidatedGrades(section, period, api, signal) {
     api.getMatriculas({ id_seccion: section.seccion, ...options }),
     api.getAlumnos(options), api.getValoresEvaluacion({ signal }),
   ]);
+  const [capacities, teachers] = detailed ? await Promise.all([api.getCapacidades(options), api.getDocentes(options)]) : [[], []];
+  const gradeCode = note => note?.valor?.codigo || scale.find(item => note?.id_valor != null && String(item.id_valor) === String(note.id_valor))?.codigo || "";
   const groups = await mapLimited(programs.filter(item => String(item.id_seccion ?? item.seccion?.id_seccion) === section.seccion), item => api.getProgramacionCursos({ id_programacion_seccion: item.id_programacion_seccion, ...options }));
   const courses = new Map();
   for (const program of groups.flat()) {
@@ -46,26 +48,33 @@ export async function collectConsolidatedGrades(section, period, api, signal) {
   const reports = [];
   // Procesa un curso a la vez y hasta cuatro alumnos simultáneamente.
   for (const course of [...courses.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))) {
-    const [competencies, assignments] = await Promise.all([
+    const [competencyList, assignments] = await Promise.all([
       api.getCompetencias({ id_curso: course.id_curso, ...options }),
       mapLimited(course.programs, program => api.getMatriculaCursos({ id_programacion_curso: program.id_programacion_curso, ...options })),
     ]);
+    const competencies = detailed ? competencyList.map(item => ({ ...item, capacities: capacities.filter(capacity => String(capacity.id_competencia) === String(item.id_competencia)) })) : competencyList;
     const ids = new Set(assignments.flat().map(item => String(item.id_matricula)));
     const roster = enrollments.filter(item => ids.has(String(item.id_matricula))).map(enrollment => {
       const student = students.find(item => String(item.id_estudiante) === String(enrollment.id_estudiante));
       if (!student) throw new Error("No se pudo identificar a un alumno matriculado. Revisa sus datos antes de exportar.");
       return { ...student, id_matricula: enrollment.id_matricula };
     }).sort(compareStudents);
-    const rows = await mapLimited(roster, async student => {
+    const entries = await mapLimited(roster, async student => {
       const response = await api.getNotasMatriculaCurso({ id_matricula: student.id_matricula, id_curso: course.id_curso, signal });
-      const cells = competencies.flatMap(competency => {
+      const evaluations = competencies.map(competency => {
         const record = response.competencias?.find(item => String(item.id_competencia) === String(competency.id_competencia));
-        const note = record?.bimestres?.find(item => String(item.id_bimestre) === String(period.id_bimestre))?.nota_bimestre;
-        return [note?.valor?.codigo || scale.find(item => note?.id_valor != null && String(item.id_valor) === String(note.id_valor))?.codigo || "", note?.observacion || ""];
+        const bimestre = record?.bimestres?.find(item => String(item.id_bimestre) === String(period.id_bimestre));
+        const note = bimestre?.nota_bimestre;
+        return { level: gradeCode(note), comment: note?.observacion || "", capacities: (competency.capacities || []).map(capacity => gradeCode(bimestre?.capacidades?.find(item => String(item.id_capacidad) === String(capacity.id_capacidad))?.nota_bimestre)) };
       });
-      return [fullName(student), ...cells];
+      return { name: fullName(student), evaluations };
     });
-    reports.push({ name: course.nombre, competencies, rows });
+    const rows = entries.map(entry => [entry.name, ...entry.evaluations.flatMap(evaluation => [evaluation.level, evaluation.comment])]);
+    const teacherNames = detailed ? [...new Set(course.programs.map(program => {
+      const teacher = teachers.find(item => String(item.id_docente) === String(program.id_docente));
+      return teacher ? [teacher.nombres, teacher.apellido_paterno, teacher.apellido_materno].filter(Boolean).join(" ") : "";
+    }).filter(Boolean))].join(" / ") : "";
+    reports.push({ name: course.nombre, competencies, rows, ...(detailed ? { entries, teacher: teacherNames } : {}) });
   }
   return reports;
 }

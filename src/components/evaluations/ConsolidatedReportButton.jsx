@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileSpreadsheet, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -9,13 +9,22 @@ import { getMatriculas } from "../../services/matriculas.service";
 import { getMatriculaCursos } from "../../services/matriculaCursos.service";
 import { getAlumnos } from "../../services/alumnos.service";
 import { getCompetencias } from "../../services/competencias.service";
+import { getCapacidades } from "../../services/capacidades.service";
+import { getDocentes } from "../../services/docentes.service";
 import { getBimestres, getValoresEvaluacion, getNotasMatriculaCurso } from "../../services/notas.service";
 import { collectConsolidatedGrades, consolidatedFilename, consolidatedWorkbook, reportSections } from "../../utils/consolidatedGrades.js";
+import { detailedGradesFilename, detailedGradesWorkbook } from "../../utils/detailedGradesWorkbook.js";
 import "../attendance/attendance-report.css";
 
-const api = { getProgramacionSecciones, getProgramacionCursos, getCursos, getMatriculas, getMatriculaCursos, getAlumnos, getCompetencias, getValoresEvaluacion, getNotasMatriculaCurso };
+const api = { getProgramacionSecciones, getProgramacionCursos, getCursos, getMatriculas, getMatriculaCursos, getAlumnos, getCompetencias, getCapacidades, getDocentes, getValoresEvaluacion, getNotasMatriculaCurso };
 
-export default function ConsolidatedReportButton({ assignedSelection, disabled }) {
+export function GradesReportButtons(props) {
+  return <div className="grades-report-buttons"><ConsolidatedReportButton {...props} /><ConsolidatedReportButton {...props} format="detailed" /></div>;
+}
+
+export default function ConsolidatedReportButton({ assignedSelection, disabled, format = "siagie" }) {
+  const detailed = format === "detailed";
+  const id = useId();
   const { role } = useAuth();
   const [open, setOpen] = useState(false);
   const [sections, setSections] = useState([]);
@@ -103,14 +112,14 @@ export default function ConsolidatedReportButton({ assignedSelection, disabled }
     exportRef.current = controller;
     setProgress(0); setExportStage("collecting"); setBusy(true); setError("");
     try {
-      const reports = await collectConsolidatedGrades(section, period, api, controller.signal);
+      const reports = await collectConsolidatedGrades(section, period, api, controller.signal, { detailed });
       if (controller.signal.aborted) return;
       setExportStage("workbook"); setProgress(95);
-      const buffer = await consolidatedWorkbook(reports, section, period);
+      const buffer = await (detailed ? detailedGradesWorkbook : consolidatedWorkbook)(reports, section, period);
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a");
-      link.href = url; link.download = consolidatedFilename(section, period);
+      link.href = url; link.download = (detailed ? detailedGradesFilename : consolidatedFilename)(section, period);
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setProgress(100); setExportStage("complete");
@@ -125,10 +134,10 @@ export default function ConsolidatedReportButton({ assignedSelection, disabled }
   }
 
   return <>
-    <button className="screen-excel-button" type="button" disabled={disabled || (role !== "admin" && !assignedSelection)} onClick={() => { setError(""); setOpen(true); }} title={disabled ? "Espera a que terminen de guardarse las notas." : "Exportar las calificaciones de todos los cursos por bimestre"}><FileSpreadsheet size={17} aria-hidden="true" /><span>Generar Reporte SIAGIE</span></button>
+    <button className="screen-excel-button" type="button" disabled={disabled || (role !== "admin" && !assignedSelection)} onClick={() => { setError(""); setOpen(true); }} title={disabled ? "Espera a que terminen de guardarse las notas." : "Exportar las calificaciones de todos los cursos por bimestre"}><FileSpreadsheet size={17} aria-hidden="true" /><span>{detailed ? "Generar Reporte Consolidado" : "Generar Reporte SIAGIE"}</span></button>
     {open && createPortal(<div className="report-modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setOpen(false); }}>
-      <div className="report-modal" role="dialog" aria-modal="true" aria-labelledby="consolidated-report-title" tabIndex={-1} ref={dialogRef} aria-busy={busy}>
-        <header><h2 id="consolidated-report-title">Reporte consolidado de calificaciones</h2><button type="button" aria-label="Cerrar" disabled={busy} onClick={() => setOpen(false)}><X size={18} /></button></header>
+      <div className="report-modal" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1} ref={dialogRef} aria-busy={busy}>
+        <header><h2 id={`${id}-title`}>{detailed ? "Reporte consolidado de evaluación" : "Reporte SIAGIE de calificaciones"}</h2><button type="button" aria-label="Cerrar" disabled={busy} onClick={() => setOpen(false)}><X size={18} /></button></header>
         {role === "admin" ? <label>Sección<select value={sectionKey} disabled={loadingSections || busy} onChange={event => setSectionKey(event.target.value)}>
           <option value="">{loadingSections ? "Cargando secciones…" : !sections.length ? "Sin secciones disponibles" : "Seleccionar sección"}</option>
           {sections.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
@@ -137,11 +146,11 @@ export default function ConsolidatedReportButton({ assignedSelection, disabled }
           <option value="">{loadingPeriods ? "Cargando bimestres…" : section && !periods.length ? "Sin bimestres disponibles" : "Seleccionar bimestre"}</option>
           {periods.map(item => <option key={item.id_bimestre} value={item.id_bimestre}>{item.nombre}</option>)}
         </select></label>
-        <p className="report-modal-hint">Un archivo Excel con una hoja por curso. Incluye apellidos y nombres en orden alfabético, nivel de logro y conclusión descriptiva por competencia.</p>
+        <p className="report-modal-hint">{detailed ? "Una hoja por curso con capacidades, niveles de logro, resumen estadístico y conclusiones descriptivas. Las competencias transversales se incluyen cuando están configuradas en el curso." : "Un archivo Excel con una hoja por curso. Incluye apellidos y nombres en orden alfabético, nivel de logro y conclusión descriptiva por competencia."}</p>
         {error && <p className="report-modal-error" role="alert">{error}</p>}
         {busy && <div className="report-export-progress">
-          <div className="report-export-progress__heading"><span id="consolidated-progress-label">{exportStage === "complete" ? "Excel listo" : exportStage === "workbook" ? "Preparando archivo Excel…" : "Consultando las notas de todos los cursos…"}</span><strong aria-hidden="true">{progress}%</strong></div>
-          <div className="report-export-progress__track" role="progressbar" aria-labelledby="consolidated-progress-label" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={exportStage === "complete" ? "Excel listo" : `${progress}% estimado`}><span style={{ width: `${progress}%` }} /></div>
+          <div className="report-export-progress__heading"><span id={`${id}-progress`}>{exportStage === "complete" ? "Excel listo" : exportStage === "workbook" ? "Preparando archivo Excel…" : "Consultando las notas de todos los cursos…"}</span><strong aria-hidden="true">{progress}%</strong></div>
+          <div className="report-export-progress__track" role="progressbar" aria-labelledby={`${id}-progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={exportStage === "complete" ? "Excel listo" : `${progress}% estimado`}><span style={{ width: `${progress}%` }} /></div>
           <p className="report-modal-hint" role="status">{exportStage === "complete" ? "La descarga está lista." : "Progreso estimado. El tiempo puede variar según la sección y la conexión."}</p>
         </div>}
         <footer><button type="button" className="secondary" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button><button type="button" disabled={busy || disabled || loadingSections || loadingPeriods || !section || !period} onClick={exportReport}>{busy ? "Generando…" : "Exportar Excel"}</button></footer>

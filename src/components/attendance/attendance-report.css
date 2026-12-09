@@ -13,6 +13,7 @@
 .report-modal footer button.secondary { background: #eef2f7; color: #24364b; }
 .report-modal footer button:disabled { opacity: .6; cursor: not-allowed; }
 .report-export-progress { display: grid; gap: 8px; }
+.grades-report-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .report-export-progress__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
 .report-export-progress__heading strong { color: #174e83; font-variant-numeric: tabular-nums; }
 .report-export-progress__track { height: 10px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
