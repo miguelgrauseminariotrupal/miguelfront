@@ -2,127 +2,130 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import layouts from "./gradesTemplateLayout.js";
 import { detailedGradesWorkbook, detailedGradesFilename } from "./detailedGradesWorkbook.js";
 
 const templateBuffer = await fs.readFile(new URL("../assets/grades-consolidated-base.xlsx", import.meta.url));
+const templateZip = await JSZip.loadAsync(templateBuffer);
 const template = new ExcelJS.Workbook();
 await template.xlsx.load(templateBuffer);
 const section = { year: 2027, label: "2027 · Primaria · Cuarto · Única" };
 const period = { nombre: "Bimestre 2" };
 const courseNames = { COMU: "Comunicación", ING: "Inglés", MAT: "Matemática", "P.S.": "Personal Social", "C Y T": "Ciencia y Tecnología", ARTE: "Arte y Cultura", "EDUC REL": "Educación Religiosa", "EDUC FIS": "Educación Física" };
-function reportFor(key, count = 17) {
-  const source = template.getWorksheet(key), layout = layouts[key];
-  const competencies = layout.groups.map(group => ({ descripcion: source.getCell(layout.capacityRow - 1, group.start).value, capacities: group.capacities.map(capacity => ({ descripcion: source.getCell(layout.capacityRow, capacity.start).value })) }));
+function reportFor(key, count = 13) {
+  const layout = layouts[key];
+  const competencies = layout.groups.map(group => ({ descripcion: group.description, capacities: group.capacities.map(capacity => ({ descripcion: capacity.description })) }));
   return { name: courseNames[key], teacher: "DOCENTE DEL SISTEMA", competencies, entries: Array.from({ length: count }, (_, index) => ({ name: `APELLIDO ${String(index + 1).padStart(2, "0")}, ALUMNO`, evaluations: competencies.map((competency, group) => ({ level: ["A", "AD", "B", "C", ""][index % 5], comment: `Conclusión del sistema ${group + 1}`, capacities: competency.capacities.map(() => "B") })) })) };
 }
 async function generate(reports) {
+  const buffer = await detailedGradesWorkbook(reports, section, period, { templateBuffer });
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await detailedGradesWorkbook(reports, section, period, { templateBuffer }));
-  return workbook;
+  await workbook.xlsx.load(buffer);
+  return { book: workbook, zip: await JSZip.loadAsync(buffer) };
 }
+const element = (xml, name) => new RegExp(`<${name}\\b[^>]*(?:/>|>[\\s\\S]*?</${name}>)`).exec(xml)?.[0];
 
-test("la base conserva ocho diseños y no distribuye alumnos, notas, docentes ni resultados del ejemplo", () => {
+test("la copia base no distribuye datos del ejemplo y mantiene las combinaciones originales", () => {
   assert.equal(template.worksheets.length, 8);
-  assert.equal(template.model.media.length, 3);
+  assert.equal(templateZip.file("xl/sharedStrings.xml"), null);
   for (const source of template.worksheets) {
     const layout = layouts[source.name];
-    assert.equal(source.getImages().length, 2);
-    assert.ok(source.getImages().every(image => image.range.tl.nativeRow < 4));
-    assert.equal(source.rowCount, layout.lastConclusion);
+    assert.equal(source.rowCount, 1000);
     for (const [first, last] of [[layout.firstData, layout.lastData], [layout.firstConclusion, layout.lastConclusion]]) {
       for (let row = first; row <= last; row++) source.getRow(row).eachCell(cell => assert.equal(cell.value, null));
     }
     layout.fields.forEach(field => assert.equal(source.getCell(field.row, field.column).value, null));
     source.eachRow(row => row.eachCell(cell => assert.notEqual(cell.type, ExcelJS.ValueType.Formula)));
-    assert.equal(source.getCell(4, 1).font.color.argb, "FFC00000");
   }
 });
 
-test("duplica los ocho diseños conservando fuentes, anchos, alturas, combinaciones y configuración de impresión", async () => {
+test("el diseño original se conserva byte por byte fuera del contenido de las hojas", async () => {
   const reports = Object.keys(layouts).map(key => reportFor(key));
-  const book = await generate(reports);
+  const { book, zip } = await generate(reports);
   assert.equal(book.worksheets.length, 8);
-  for (const [index, key] of Object.keys(layouts).entries()) {
-    const source = template.getWorksheet(key), layout = layouts[key], sheet = book.worksheets[index];
-    assert.deepEqual(sheet.getCell(4, 1).font, source.getCell(4, 1).font);
-    assert.deepEqual(sheet.getCell(layout.capacityRow, 4).style, source.getCell(layout.capacityRow, 4).style);
-    assert.equal(sheet.getRow(layout.capacityRow).height, source.getRow(layout.capacityRow).height);
-    for (let column = 1; column <= 3; column++) assert.equal(sheet.getColumn(column).width, source.getColumn(column).width);
-    assert.equal(sheet.pageSetup.orientation, source.pageSetup.orientation);
-    assert.deepEqual(sheet.pageSetup.margins, source.pageSetup.margins);
-    assert.equal(sheet.pageSetup.scale, source.pageSetup.scale);
-    assert.equal(sheet.getImages().length, source.getImages().length);
-    assert.deepEqual(sheet.getImages()[0].model.range, source.getImages()[0].model.range);
-    assert.equal(sheet.getCell(4, 1).value.endsWith("2027"), true);
-    const shift = 17 - (layout.lastData - layout.firstData + 1);
-    assert.equal(sheet.getCell(layout.firstData, 2).value, reports[index].entries[0].name);
-    assert.equal(sheet.getCell(layout.firstData + 16, 2).value, reports[index].entries[16].name);
-    assert.equal(sheet.getCell(layout.firstConclusion + shift, 2).value, reports[index].entries[0].name);
-    assert.equal(sheet.getCell(layout.firstConclusion + shift + 16, 2).value, reports[index].entries[16].name);
-    assert.equal(sheet.getCell(layout.firstConclusion + shift, 5).value, "Conclusión del sistema 1");
-    assert.equal(sheet.getCell(layout.firstConclusion + shift, 4).result, "A");
-    layout.fields.forEach(field => {
-      const cell = sheet.getCell(field.row + (field.row > layout.lastData ? shift : 0), field.column);
-      assert.ok(!cell.value || /2027|Cuarto|Única|DOCENTE DEL SISTEMA|Bimestre 2|Primaria/.test(cell.value) || cell.value === reports[index].name);
-    });
+  for (const path of Object.keys(templateZip.files).filter(path => /styles\.xml$|theme\/|drawings\/|media\//.test(path) && !templateZip.files[path].dir)) {
+    assert.deepEqual(await zip.file(path).async("uint8array"), await templateZip.file(path).async("uint8array"), path);
+  }
+  for (const [key, layout] of Object.entries(layouts)) {
+    const before = await templateZip.file(layout.path).async("string");
+    const after = await zip.file(layout.path).async("string");
+    for (const tag of ["cols", "mergeCells", "sheetFormatPr", "pageMargins", "pageSetup", "drawing", "sheetViews"]) assert.equal(element(after, tag), element(before, tag), `${key}: ${tag}`);
+    const rowsBefore = [...before.matchAll(/<row\b[^>]*>/g)].map(match => match[0]);
+    const rowsAfter = [...after.matchAll(/<row\b[^>]*>/g)].map(match => match[0]);
+    assert.deepEqual(rowsAfter, rowsBefore, `${key}: las alturas no cambian`);
+    const sheet = book.getWorksheet(key);
+    assert.equal(sheet.getCell(layout.firstData, 2).value, reports.find(report => report.name === courseNames[key]).entries[0].name);
+    assert.equal(sheet.getCell(layout.firstConclusion, 5).value, "Conclusión del sistema 1");
+    assert.equal(sheet.getCell(layout.firstConclusion, 4).result, "A");
+  }
+});
+
+test("mantiene íntegros los archivos de diseño del archivo original del usuario", async t => {
+  const directory = new URL("../../Plantilla excel/", import.meta.url);
+  let original;
+  try {
+    const filename = (await fs.readdir(directory)).find(name => name.endsWith(".xlsx"));
+    original = await JSZip.loadAsync(await fs.readFile(new URL(filename, directory)));
+  } catch { t.skip("La plantilla original del usuario no está distribuida en el repositorio."); return; }
+  for (const path of Object.keys(original.files).filter(path => /styles\.xml$|theme\/|drawings\//.test(path) && !original.files[path].dir)) assert.deepEqual(await templateZip.file(path).async("uint8array"), await original.file(path).async("uint8array"), path);
+  for (const layout of Object.values(layouts)) {
+    const source = await original.file(layout.path).async("string"), base = await templateZip.file(layout.path).async("string");
+    for (const tag of ["cols", "mergeCells", "pageMargins", "pageSetup"]) assert.equal(element(base, tag), element(source, tag));
+  }
+});
+
+test("agrega copias de las filas para 17 y 35 alumnos sin cambiar anchos o perder las celdas combinadas", async () => {
+  for (const count of [17, 35]) {
+    const report = reportFor("ARTE", count), layout = layouts.ARTE;
+    const { book, zip } = await generate([report]);
+    const sheet = book.getWorksheet("ARTE");
+    const extra = count - 13;
+    const stats = layout.statsRow + extra, conclusionStart = layout.firstConclusion + extra;
+    assert.equal(sheet.getCell(stats + 1, 4).formula, `COUNTIF(G13:G${12 + count},"C")`);
+    for (let index = 0; index < count; index++) {
+      assert.equal(sheet.getCell(layout.firstData + index, 2).value, report.entries[index].name);
+      assert.equal(sheet.getCell(conclusionStart + index, 2).value, report.entries[index].name);
+      assert.equal(sheet.getCell(conclusionStart + index, 3).master.address, `B${conclusionStart + index}`);
+      assert.equal(sheet.getCell(conclusionStart + index, 8).master.address, `E${conclusionStart + index}`);
+    }
+    assert.equal(element(await zip.file(layout.path).async("string"), "cols"), element(await templateZip.file(layout.path).async("string"), "cols"));
+    assert.equal(sheet.getCell(conclusionStart + count - 1, 5).value, "Conclusión del sistema 1");
     assert.ok(!JSON.stringify(sheet.model).includes("#DIV/0!"));
     assert.ok(!JSON.stringify(sheet.model).includes("sharedFormula"));
   }
 });
 
-test("adapta fórmulas y conclusiones a 1, 17 y 35 alumnos sin conservar filas viejas", async () => {
-  for (const count of [1, 17, 35]) {
-    const report = reportFor("ARTE", count), layout = layouts.ARTE;
-    const sheet = (await generate([report])).worksheets[0];
-    const shift = count - 13, stats = layout.statsRow + shift;
-    assert.equal(sheet.getCell(stats + 1, 4).formula, `COUNTIF(G13:G${12 + count},"C")`);
-    assert.equal(sheet.getCell(stats + 5, 4).result, report.entries.filter(entry => entry.evaluations[0].level).length);
-    assert.equal(sheet.getCell(layout.firstConclusion + shift + count - 1, 2).value, report.entries.at(-1).name);
-    assert.equal(sheet.pageSetup.printArea.endsWith(String(layout.firstConclusion + shift + count - 1)), true);
+test("con menos alumnos limpia las filas sobrantes sin reducir ni alterar el diseño", async () => {
+  for (const count of [0, 1]) {
+    const { book, zip } = await generate([reportFor("ARTE", count)]);
+    const sheet = book.getWorksheet("ARTE"), layout = layouts.ARTE;
+    assert.equal(sheet.getCell(layout.statsRow + 1, 5).result, 0);
+    for (let index = count; index < 13; index++) for (const first of [layout.firstData, layout.firstConclusion]) assert.equal(sheet.getCell(first + index, 2).value, null);
+    assert.equal(element(await zip.file(layout.path).async("string"), "mergeCells"), element(await templateZip.file(layout.path).async("string"), "mergeCells"));
   }
 });
 
-test("adapta capacidades y competencias adicionales y conserva las conclusiones literales", async () => {
-  const report = reportFor("ARTE", 1);
-  report.competencies[0].capacities.push({ descripcion: "Capacidad adicional" });
-  report.entries[0].evaluations[0].capacities.push("AD");
-  report.competencies.push({ descripcion: "Competencia adicional", capacities: [{ descripcion: "Nueva capacidad" }] });
-  report.entries[0].evaluations.push({ level: "B", comment: "=Texto literal\n" + "Observación larga. ".repeat(20), capacities: ["A"] });
-  const sheet = (await generate([report])).worksheets[0];
-  assert.equal(sheet.getCell("G12").value, "Capacidad adicional");
-  assert.equal(sheet.getCell("G13").value, "AD");
-  assert.equal(sheet.getCell("H13").value, "A");
-  const comments = [];
-  sheet.eachRow(row => row.eachCell(cell => { if ((!cell.isMerged || cell.master.address === cell.address) && typeof cell.value === "string" && cell.value.startsWith("=Texto literal")) comments.push(cell); }));
-  assert.ok(comments.length > 0);
-  assert.ok(comments.every(cell => cell.type === ExcelJS.ValueType.String));
-  assert.ok(comments.some(cell => sheet.getRow(cell.row).height > 30));
+test("las transversales usan sus columnas originales y las conclusiones se guardan como texto", async () => {
+  const report = reportFor("COMU");
+  for (const slot of layouts.COMU.transversals) {
+    report.competencies.push({ descripcion: slot.description, tipo: "transversal", capacities: [] });
+    report.entries.forEach(entry => entry.evaluations.push({ level: "AD", comment: "", capacities: [] }));
+  }
+  report.entries[0].evaluations[0].comment = '=Texto literal & <texto> "comillas"';
+  const { book } = await generate([report]);
+  const sheet = book.getWorksheet("COMU");
+  assert.equal(sheet.getCell("T11").value, "AD");
+  assert.equal(sheet.getCell("U11").value, "AD");
+  assert.equal(sheet.getCell("E37").value, report.entries[0].evaluations[0].comment);
+  assert.equal(sheet.getCell("E37").type, ExcelJS.ValueType.String);
+  assert.equal(sheet.getCell("J37").master.address, "E37");
 });
 
-test("sin alumnos genera una copia limpia y porcentajes sin división por cero", async () => {
-  const report = reportFor("MAT", 0), layout = layouts.MAT;
-  const sheet = (await generate([report])).worksheets[0];
-  const stats = layout.statsRow - 12;
-  assert.equal(sheet.getCell(layout.firstData, 2).value, "Sin alumnos asignados");
-  assert.equal(sheet.getCell(stats + 1, 4).result, 0);
-  assert.equal(sheet.getCell(stats + 1, 5).result, 0);
-  assert.ok(sheet.getCell(stats + 1, 5).formula.startsWith("IFERROR"));
+test("no deforma el diseño para un currículo incompatible ni inventa hojas para otros cursos", async () => {
+  const report = reportFor("ARTE");
+  report.competencies[0].capacities.push({ descripcion: "Capacidad sin columna en la plantilla" });
+  await assert.rejects(generate([report]), /plantilla compatible/);
+  await assert.rejects(generate([{ name: "Tutoría", competencies: [], entries: [] }]), /no tiene un formato/);
   assert.equal(detailedGradesFilename(section, period), "Reporte Miguel Consolidado - 2027 · Primaria · Cuarto · Única - Bimestre 2.xlsx");
-});
-
-test("incluye transversales adicionales, mantiene la firma y soporta nombres duplicados y cursos sin competencias", async () => {
-  const report = reportFor("ING", 2);
-  for (const descripcion of ["Se desenvuelve en los entornos virtuales generados por las TIC", "Gestiona su aprendizaje de manera autónoma"]) {
-    report.competencies.push({ descripcion, tipo: "transversal", capacities: [] });
-    report.entries.forEach(entry => entry.evaluations.push({ level: "AD", comment: "Avance transversal", capacities: [] }));
-  }
-  const book = await generate([report, report, { name: "Tutoría", competencies: [], entries: [{ name: "ALUMNO", evaluations: [] }] }]);
-  assert.equal(new Set(book.worksheets.map(sheet => sheet.name)).size, 3);
-  const sheet = book.worksheets[0];
-  const values = [];
-  sheet.eachRow(row => row.eachCell(cell => { if (!cell.isMerged || cell.master.address === cell.address) values.push(cell.value); }));
-  assert.ok(values.includes("COMP. TRANSV."));
-  assert.equal(values.filter(value => typeof value === "string" && value.includes("Firma del docente")).length, 1);
-  assert.ok(values.includes("Avance transversal"));
 });
