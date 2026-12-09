@@ -146,7 +146,7 @@ export default function ConsolidatedReportButton({ assignedSelection, disabled, 
           <option value="">{loadingPeriods ? "Cargando bimestres…" : section && !periods.length ? "Sin bimestres disponibles" : "Seleccionar bimestre"}</option>
           {periods.map(item => <option key={item.id_bimestre} value={item.id_bimestre}>{item.nombre}</option>)}
         </select></label>
-        <p className="report-modal-hint">{detailed ? "Una hoja por curso con capacidades, niveles de logro, resumen estadístico y conclusiones descriptivas. Las competencias transversales se incluyen cuando están configuradas en el curso." : "Un archivo Excel con una hoja por curso. Incluye apellidos y nombres en orden alfabético, nivel de logro y conclusión descriptiva por competencia."}</p>
+        <p className="report-modal-hint">{detailed ? "Una copia de la plantilla original, con una hoja por curso, capacidades, niveles de logro, resumen estadístico y conclusiones descriptivas. Las competencias transversales se incluyen cuando están configuradas en el curso." : "Un archivo Excel con una hoja por curso. Incluye apellidos y nombres en orden alfabético, nivel de logro y conclusión descriptiva por competencia."}</p>
         {error && <p className="report-modal-error" role="alert">{error}</p>}
         {busy && <div className="report-export-progress">
           <div className="report-export-progress__heading"><span id={`${id}-progress`}>{exportStage === "complete" ? "Excel listo" : exportStage === "workbook" ? "Preparando archivo Excel…" : "Consultando las notas de todos los cursos…"}</span><strong aria-hidden="true">{progress}%</strong></div>
