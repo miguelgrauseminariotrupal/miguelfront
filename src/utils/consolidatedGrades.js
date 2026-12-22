@@ -25,7 +25,7 @@ async function mapLimited(items, task) {
   return result;
 }
 
-export async function collectConsolidatedGrades(section, period, api, signal, { detailed = false } = {}) {
+export async function collectConsolidatedGrades(section, period, api, signal, { detailed = false, trajectory = false } = {}) {
   const options = { signal, estado: true };
   const [programs, catalog, enrollments, students, scale] = await Promise.all([
     api.getProgramacionSecciones({ id_seccion: section.seccion, signal }),
@@ -35,7 +35,8 @@ export async function collectConsolidatedGrades(section, period, api, signal, { 
   ]);
   const [capacities, teachers] = detailed ? await Promise.all([api.getCapacidades(options), api.getDocentes(options)]) : [[], []];
   const gradeCode = note => note?.valor?.codigo || scale.find(item => note?.id_valor != null && String(item.id_valor) === String(note.id_valor))?.codigo || "";
-  const groups = await mapLimited(programs.filter(item => String(item.id_seccion ?? item.seccion?.id_seccion) === section.seccion), item => api.getProgramacionCursos({ id_programacion_seccion: item.id_programacion_seccion, ...options }));
+  const sectionPrograms = programs.filter(item => String(item.id_seccion ?? item.seccion?.id_seccion) === String(section.seccion) && (!trajectory || String(item.id_anio_lectivo ?? item.anio_lectivo?.id_anio_lectivo) === String(section.anio)));
+  const groups = await mapLimited(sectionPrograms, item => api.getProgramacionCursos({ id_programacion_seccion: item.id_programacion_seccion, ...options }));
   const courses = new Map();
   for (const program of groups.flat()) {
     const course = catalog.find(item => String(item.id_curso) === String(program.id_curso));
@@ -67,14 +68,23 @@ export async function collectConsolidatedGrades(section, period, api, signal, { 
         const note = bimestre?.nota_bimestre;
         return { level: gradeCode(note), comment: note?.observacion || "", capacities: (competency.capacities || []).map(capacity => gradeCode(bimestre?.capacidades?.find(item => String(item.id_capacidad) === String(capacity.id_capacidad))?.nota_bimestre)) };
       });
-      return { name: fullName(student), evaluations };
+      return { name: fullName(student), evaluations, ...(trajectory ? { student } : {}) };
     });
     const rows = entries.map(entry => [entry.name, ...entry.evaluations.flatMap(evaluation => [evaluation.level, evaluation.comment])]);
     const teacherNames = detailed ? [...new Set(course.programs.map(program => {
       const teacher = teachers.find(item => String(item.id_docente) === String(program.id_docente));
       return teacher ? [teacher.nombres, teacher.apellido_paterno, teacher.apellido_materno].filter(Boolean).join(" ") : "";
     }).filter(Boolean))].join(" / ") : "";
-    reports.push({ name: course.nombre, competencies, rows, ...(detailed ? { entries, teacher: teacherNames } : {}) });
+    reports.push({ name: course.nombre, competencies, rows, ...((detailed || trajectory) ? { entries, teacher: teacherNames } : {}) });
+  }
+  if (trajectory) {
+    const roster = enrollments.map(enrollment => {
+      const student = students.find(item => String(item.id_estudiante) === String(enrollment.id_estudiante));
+      if (!student) throw new Error("No se pudo identificar a un alumno matriculado.");
+      return { ...student, id_matricula: enrollment.id_matricula };
+    }).sort(compareStudents);
+    if (!roster.length) throw new Error("No hay alumnos matriculados en esta sección.");
+    return { reports, roster, program: sectionPrograms[0] };
   }
   return reports;
 }
