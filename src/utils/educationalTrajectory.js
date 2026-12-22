@@ -110,7 +110,7 @@ export async function educationalTrajectoryDocument({ reports, roster, program }
     const rowTemplate = rows[2].cloneNode(true);
     rows.slice(2).forEach(row => row.remove());
     const heading = children(rows[0], "tc")[1];
-    fill(heading, `Calificación y descripción de los logros obtenidos · ${period.nombre}`);
+    fill(heading, `Nivel de logro por competencia · ${period.nombre}`);
     for (const report of reports) {
       const entry = report.entries.find(item => String(item.student.id_matricula) === String(student.id_matricula));
       // La plantilla tiene cinco columnas. Continúa en otra fila si hay más competencias.
@@ -119,7 +119,7 @@ export async function educationalTrajectoryDocument({ reports, roster, program }
         fill(cells[0], report.name + (offset ? " (continuación)" : ""));
         for (let index = 0; index < 5; index++) {
           const evaluation = entry?.evaluations[offset + index];
-          const value = evaluation ? [evaluation.level, evaluation.comment].filter(Boolean).join("\n") : "";
+          const value = evaluation?.level || "";
           fill(cells[index + 1], offset && value ? `C${offset + index + 1}: ${value}` : value);
         }
         learning.appendChild(row);

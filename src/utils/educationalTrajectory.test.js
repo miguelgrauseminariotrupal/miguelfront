@@ -86,7 +86,8 @@ test("duplica la primera ficha completa sin ejemplos, conserva estilos y no cruz
   const learning = tables.filter(table => txt(table).startsWith("ÁREAS"));
   assert.doesNotMatch(txt(learning[0]), /AD|Avanza/);
   assert.match(txt(learning[1]), /C6: AD/);
-  assert.match(txt(learning[1]), /Avanza <bien>/);
+  assert.doesNotMatch(txt(body), /Avanza|<bien>|descripción de los logros/);
+  assert.match(txt(learning[1]), /Nivel de logro por competencia/);
   assert.match(txt(learning[1]), /IV Bimestre/);
   assert.equal([...doc.getElementsByTagName("w:br")].filter(item => item.getAttribute("w:type") === "page").length, 1);
   const original = await JSZip.loadAsync(templateBuffer);
